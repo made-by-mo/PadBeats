@@ -1,0 +1,63 @@
+name: Release PadBeats
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build App & DMG
+        env:
+          APP_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          chmod +x scripts/build-app.sh
+          ./scripts/build-app.sh
+          VERSION="${APP_VERSION#v}"
+          cp build/PadBeats.dmg "build/PadBeats-${VERSION}-arm64.dmg"
+          (cd build && shasum -a 256 "PadBeats-${VERSION}-arm64.dmg" > SHA256SUMS.txt)
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PadBeats-arm64-dmg
+          path: |
+            build/PadBeats-*-arm64.dmg
+            build/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/PadBeats-*-arm64.dmg
+            build/SHA256SUMS.txt
+          body: |
+            ## PadBeats for macOS (Apple Silicon, macOS 15+)
+
+            ### First Launch (Ad-Hoc Signed Build)
+            Because this build is not notarized with a paid Apple Developer ID, macOS Gatekeeper will prompt on first launch:
+            1. Open the `.dmg` and drag **PadBeats.app** to **Applications**.
+            2. Either run in Terminal:
+               ```bash
+               xattr -dr com.apple.quarantine /Applications/PadBeats.app
+               ```
+               or right-click **PadBeats.app** → **Open** (or allow via *System Settings → Privacy & Security → Open Anyway*).
+            3. Optional but recommended: grant **Accessibility** permission in *System Settings → Privacy & Security → Accessibility* so PadBeats can lock the cursor during active gameplay.
